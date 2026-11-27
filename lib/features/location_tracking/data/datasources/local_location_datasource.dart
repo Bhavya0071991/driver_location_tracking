@@ -8,6 +8,8 @@ abstract class LocalLocationDataSource {
   Future<List<LocationPointModel>> getPendingLocations();
   Future<List<LocationPointModel>> getAllLocations();
   Future<void> updateSyncStatus(String id, SyncStatus status, {int? retryCount, String? errorMessage});
+  Future<int> resetStuckSyncingLocations();
+  Future<bool> claimLocationForSync(String id);
   Future<void> clearAllLocations();
 }
 
@@ -28,6 +30,7 @@ class LocalLocationDataSourceImpl implements LocalLocationDataSource {
 
   @override
   Future<List<LocationPointModel>> getPendingLocations() async {
+    await resetStuckSyncingLocations();
     final db = await databaseHelper.database;
     final List<Map<String, dynamic>> maps = await db.query(
       DatabaseHelper.tableName,
@@ -36,6 +39,29 @@ class LocalLocationDataSourceImpl implements LocalLocationDataSource {
       orderBy: 'timestamp ASC',
     );
     return maps.map((map) => LocationPointModel.fromMap(map)).toList();
+  }
+
+  @override
+  Future<int> resetStuckSyncingLocations() async {
+    final db = await databaseHelper.database;
+    return await db.update(
+      DatabaseHelper.tableName,
+      {'sync_status': SyncStatus.pending.name},
+      where: 'sync_status = ?',
+      whereArgs: [SyncStatus.syncing.name],
+    );
+  }
+
+  @override
+  Future<bool> claimLocationForSync(String id) async {
+    final db = await databaseHelper.database;
+    final count = await db.update(
+      DatabaseHelper.tableName,
+      {'sync_status': SyncStatus.syncing.name},
+      where: 'id = ? AND (sync_status = ? OR sync_status = ?)',
+      whereArgs: [id, SyncStatus.pending.name, SyncStatus.failed.name],
+    );
+    return count > 0;
   }
 
   @override
